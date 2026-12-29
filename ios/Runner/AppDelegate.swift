@@ -28,10 +28,11 @@ import workmanager_apple
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     AppDelegate.registerPlugins(with: engineBridge.pluginRegistry)
 
-    let registrar = engineBridge.pluginRegistry.registrar(
+    if let registrar = engineBridge.pluginRegistry.registrar(
       forPlugin: "PencilInteractionPlugin"
-    )
-    PencilInteractionPlugin.register(with: registrar)
+    ) {
+      PencilInteractionPlugin.register(with: registrar)
+    }
   }
 
   override func application(
