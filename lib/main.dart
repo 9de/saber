@@ -14,6 +14,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_to_regexp/path_to_regexp.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:saber/components/canvas/pencil_shader.dart';
+import 'package:saber/components/home/shared_import_dialog.dart';
 import 'package:saber/components/theming/dynamic_material_app.dart';
 import 'package:saber/data/file_manager/file_manager.dart';
 import 'package:saber/data/flavor_config.dart';
@@ -237,7 +238,9 @@ class const App({super.key}) extends StatefulWidget {
   static String initialLocation = pathToFunction(RoutePaths.home)({
     'subpage': HomePage.recentSubpage,
   });
+  static final _navigatorKey = GlobalKey<NavigatorState>();
   static final _router = GoRouter(
+    navigatorKey: _navigatorKey,
     initialLocation: initialLocation,
     routes: <GoRoute>[
       GoRoute(path: '/', redirect: (context, state) => initialLocation),
@@ -284,54 +287,15 @@ class const App({super.key}) extends StatefulWidget {
     '.svg',
   };
 
-  static Future<void> openFile(SharedFile file) async {
-    final filePath = file.value;
-    if (!file.isFile || filePath == null) return;
-    log.info('Opening file: (${file.type}) $filePath');
-
-    var extension = p.extension(filePath);
-    if (extension.isEmpty) {
-      extension = '.sbn2';
-    }
-    final lowerExtension = extension.toLowerCase();
-
-    if (lowerExtension == '.sbn' ||
-        lowerExtension == '.sbn2' ||
-        lowerExtension == '.sba') {
-      final path = await FileManager.importFile(
-        filePath,
-        null,
-        extension: lowerExtension,
-      );
-      if (path == null) return;
-
-      // allow file to finish writing
-      await Future.delayed(const Duration(milliseconds: 100));
-
-      _router.push(RoutePaths.editFilePath(path));
-    } else if (lowerExtension == '.pdf' && Editor.canRasterPdf) {
-      final fileNameWithoutExtension = p.basenameWithoutExtension(filePath);
-      final sbnFilePath = await FileManager.suffixFilePathToMakeItUnique(
-        '/$fileNameWithoutExtension',
-      );
-      _router.push(RoutePaths.editImportPdf(sbnFilePath, filePath));
-    } else if (imageExtensions.contains(lowerExtension)) {
-      final fileNameWithoutExtension = p.basenameWithoutExtension(filePath);
-      final sbnFilePath = await FileManager.suffixFilePathToMakeItUnique(
-        '/$fileNameWithoutExtension',
-      );
-      _router.push(RoutePaths.editImportImage(sbnFilePath, filePath));
-    } else {
-      log.warning('openFile: Unsupported file type: $extension');
-    }
-  }
-
   @override
   State<App> createState() => _AppState();
 }
 
 class _AppState extends State<App> {
   StreamSubscription? _sharingIntentSubscription;
+  final List<SharedFile> _pendingSharedFiles = [];
+  final Set<String> _reservedImportPaths = {};
+  var _showingSharedImportDialog = false;
 
   @override
   void initState() {
@@ -343,24 +307,154 @@ class _AppState extends State<App> {
     if (Platform.isAndroid || Platform.isIOS) {
       final stream = FlutterSharingIntent.instance.sharedFiles;
       _sharingIntentSubscription = stream.listen(
-        (files) async {
-          for (final file in files) {
-            try {
-              await App.openFile(file);
-            } catch (e, st) {
-              App.log.warning(
-                'setupSharingIntent: Failed to open file: $e',
-                e,
-                st,
-              );
-            }
-          }
+        (files) {
+          _pendingSharedFiles.addAll(files);
+          _scheduleSharedImportDialog();
         },
         onError: (Object e, StackTrace st) {
           App.log.warning('setupSharingIntent: Stream error: $e', e, st);
         },
       );
     }
+  }
+
+  /// Shows the destination picker once the router/navigator is ready.
+  void _scheduleSharedImportDialog() {
+    if (_showingSharedImportDialog || _pendingSharedFiles.isEmpty) return;
+    if (App._navigatorKey.currentContext == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scheduleSharedImportDialog();
+      });
+      return;
+    }
+
+    _showingSharedImportDialog = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        _showingSharedImportDialog = false;
+        return;
+      }
+      unawaited(_showSharedImportDialog());
+    });
+  }
+
+  Future<void> _showSharedImportDialog() async {
+    final context = App._navigatorKey.currentContext;
+    if (context == null) {
+      _showingSharedImportDialog = false;
+      _scheduleSharedImportDialog();
+      return;
+    }
+
+    final files = List<SharedFile>.of(_pendingSharedFiles);
+    _pendingSharedFiles.clear();
+    final fileNames = <String>[];
+    for (final file in files) {
+      final path = file.value ?? '';
+      final name = path.split(RegExp(r'[\\/]')).last;
+      fileNames.add(name.isEmpty ? 'Shared file' : name);
+    }
+
+    final destination = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => SharedImportDialog(fileNames: fileNames),
+    );
+    _showingSharedImportDialog = false;
+    if (!mounted) return;
+
+    if (destination != null) {
+      await _importSharedFiles(files, destination);
+    }
+    if (_pendingSharedFiles.isNotEmpty) _scheduleSharedImportDialog();
+  }
+
+  Future<void> _importSharedFiles(
+    List<SharedFile> files,
+    String parentDir,
+  ) async {
+    _reservedImportPaths.clear();
+    final noteFiles = <SharedFile>[];
+    final documentFiles = <SharedFile>[];
+    for (final file in files) {
+      final extension = p.extension(file.value ?? '').toLowerCase();
+      if (extension == '.sbn' ||
+          extension == '.sbn2' ||
+          extension == '.sba') {
+        noteFiles.add(file);
+      } else {
+        documentFiles.add(file);
+      }
+    }
+
+    String? firstRoute;
+    var importedCount = 0;
+    for (final file in [...noteFiles, ...documentFiles]) {
+      final filePath = file.value;
+      if (!file.isFile || filePath == null) continue;
+      final extension = p.extension(filePath).toLowerCase();
+      try {
+        if (extension == '.sbn' ||
+            extension == '.sbn2' ||
+            extension == '.sba') {
+          final path = await FileManager.importFile(
+            filePath,
+            parentDir,
+            extension: extension,
+          );
+          if (path == null) continue;
+          importedCount++;
+          firstRoute ??= RoutePaths.editFilePath(path);
+        } else if (extension == '.pdf' && Editor.canRasterPdf) {
+          final baseName = _sharedFileName(filePath);
+          final sbnPath = await _uniqueImportPath(parentDir, baseName);
+          importedCount++;
+          firstRoute ??= RoutePaths.editImportPdf(sbnPath, filePath);
+        } else if (App.imageExtensions.contains(extension)) {
+          final baseName = _sharedFileName(filePath);
+          final sbnPath = await _uniqueImportPath(parentDir, baseName);
+          importedCount++;
+          firstRoute ??= RoutePaths.editImportImage(sbnPath, filePath);
+        } else {
+          App.log.warning('Shared import: Unsupported file type: $extension');
+        }
+      } catch (e, st) {
+        App.log.warning('Shared import: Failed to import $filePath: $e', e, st);
+      }
+    }
+
+    if (!mounted) return;
+    if (firstRoute != null) {
+      App.log.info(
+        'Imported $importedCount shared file(s) into ${parentDir == '/' ? 'Root' : parentDir}',
+      );
+      App._router.push(firstRoute!);
+    } else if (files.isNotEmpty) {
+      final context = App._navigatorKey.currentContext;
+      if (context != null) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('No supported files were shared.')),
+        );
+      }
+    }
+  }
+
+  String _sharedFileName(String filePath) {
+    final baseName = p.basenameWithoutExtension(filePath);
+    return baseName.isEmpty ? 'Shared import' : baseName;
+  }
+
+  Future<String> _uniqueImportPath(String parentDir, String baseName) async {
+    var path = '$parentDir$baseName';
+    var suffix = 2;
+    while (_reservedImportPaths.contains(path) ||
+        FileManager.doesFileExist('$path${Editor.extension}') ||
+        FileManager.doesFileExist('$path${Editor.extensionOldJson}')) {
+      path = '$parentDir$baseName ($suffix)';
+      suffix++;
+    }
+    _reservedImportPaths.add(path);
+    return path;
   }
 
   @override

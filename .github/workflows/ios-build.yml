@@ -83,6 +83,7 @@ jobs:
           flutter test --no-pub --reporter expanded \
             --file-reporter=json:test-results.json \
             test/pencil_double_tap_test.dart \
+            test/shared_import_dialog_test.dart \
             test/disable_eraser_after_use_test.dart \
             test/stylus_test.dart \
             test/tools_eraser_test.dart \
