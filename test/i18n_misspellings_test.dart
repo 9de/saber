@@ -7,19 +7,8 @@ void main() {
     final List<File> files = [
       File('lib/i18n/_missing_translations.yaml'),
       ...Directory('lib/i18n').listSync().whereType<File>(),
-
-      // Metadata files like metadata/XX/full_description.txt
-      ...Directory('metadata')
-          .listSync()
-          .whereType<Directory>()
-          .expand((dir) => dir.listSync())
-          .whereType<File>()
-          .where(
-            (file) =>
-                file.path.endsWith('full_description.txt') ||
-                file.path.endsWith('short_description.txt') ||
-                file.path.endsWith('title.txt'),
-          ),
+      File('ios/Runner/Info.plist'),
+      File('ios/ShareExtension/Info.plist'),
     ];
 
     await Future.wait([
