@@ -30,6 +30,7 @@ void main() {
       );
       final state = tester.state<EditorState>(find.byType(Editor));
       addTearDown(state.cancelAutosaveAndMarkSaved);
+      await tester._waitForEditorLoad(state);
 
       final pen = state.currentTool;
       expect(pen, isA<Pen>());
@@ -58,6 +59,7 @@ void main() {
       );
       final state = tester.state<EditorState>(find.byType(Editor));
       addTearDown(state.cancelAutosaveAndMarkSaved);
+      await tester._waitForEditorLoad(state);
 
       expect(state.currentTool, same(highlighter));
       highlighter.options = highlighter.options.copyWith(size: 30);
@@ -74,4 +76,13 @@ void main() {
       expect(highlighter.color, Highlighter().color);
     });
   });
+}
+
+extension on WidgetTester {
+  Future<void> _waitForEditorLoad(EditorState state) async {
+    for (var i = 0; i < 20 && state.coreInfo.readOnly; i++) {
+      await pump(const Duration(milliseconds: 10));
+    }
+    expect(state.coreInfo.readOnly, isFalse);
+  }
 }
