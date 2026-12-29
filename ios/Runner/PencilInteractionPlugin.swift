@@ -79,8 +79,6 @@ extension PencilInteractionPlugin: UIPencilInteractionDelegate {
     _ interaction: UIPencilInteraction,
     didReceiveTap tap: UIPencilInteraction.Tap
   ) {
-    // A double-tap is a discrete interaction, delivered in the ended phase.
-    guard tap.phase == .ended else { return }
     notifyDoubleTap()
   }
 
