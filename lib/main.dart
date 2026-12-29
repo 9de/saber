@@ -428,10 +428,10 @@ class _AppState extends State<App> {
       App.log.info(
         'Imported $importedCount shared file(s) into ${parentDir == '/' ? 'Root' : parentDir}',
       );
-      App._router.push(firstRoute!);
+      App._router.push(firstRoute);
     } else if (files.isNotEmpty) {
       final context = App._navigatorKey.currentContext;
-      if (context != null) {
+      if (context != null && context.mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           const SnackBar(content: Text('No supported files were shared.')),
         );
