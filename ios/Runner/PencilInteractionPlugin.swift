@@ -54,7 +54,8 @@ final class PencilInteractionPlugin: NSObject, FlutterPlugin {
       oldView.removeInteraction(oldInteraction)
     }
 
-    let interaction = UIPencilInteraction(delegate: self)
+    let interaction = UIPencilInteraction()
+    interaction.delegate = self
     interaction.isEnabled = true
     view.addInteraction(interaction)
     pencilInteraction = interaction
