@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build-ios:
     name: Test, build and package iOS app
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 90
     env:
       IOS_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
