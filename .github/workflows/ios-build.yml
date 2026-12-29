@@ -1,0 +1,293 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      signing_mode:
+        description: "Build an unsigned IPA, or sign when Apple signing secrets are configured"
+        required: false
+        default: auto
+        type: choice
+        options:
+          - auto
+          - unsigned
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    name: Test, build and package iOS app
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      IOS_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+      IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+      IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+      IOS_SHARE_EXTENSION_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_SHARE_EXTENSION_PROVISIONING_PROFILE_BASE64 }}
+      IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+      IOS_EXPORT_METHOD: ${{ secrets.IOS_EXPORT_METHOD }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_27.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_27.2.app
+          elif [ -d /Applications/Xcode.app ]; then
+            sudo xcode-select -s /Applications/Xcode.app
+          fi
+          xcodebuild -version | tee xcode-version.log
+
+      - name: Setup Flutter
+        uses: adil192/setup-flutter-submodule@v3
+        with:
+          flutter-path: submodules/flutter
+          cache-flutter: false
+          cache-pub: true
+
+      - name: Disable Flutter CLI animations
+        run: flutter config --no-cli-animations
+
+      - name: Read app version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n "s/.*buildName = '\([^']*\)'.*/\1/p" lib/data/version.dart)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Building Saber $version"
+
+      - name: Flutter version
+        shell: bash
+        run: flutter --version | tee flutter-version.log
+
+      - name: Get dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get 2>&1 | tee pub-get.log
+
+      - name: Run Dart tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter test --no-pub --reporter expanded \
+            --file-reporter=json:test-results.json \
+            test/pencil_double_tap_test.dart \
+            test/disable_eraser_after_use_test.dart \
+            test/stylus_test.dart \
+            test/tools_eraser_test.dart \
+            test/fm_test.dart \
+            test/routes_test.dart \
+            2>&1 | tee test-output.log
+
+      - name: Analyze Dart code
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter analyze --no-pub 2>&1 | tee analyze.log
+
+      - name: Check signing configuration
+        id: signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          signing_enabled=false
+          if [ "${{ inputs.signing_mode || 'auto' }}" != "unsigned" ] \
+            && [ -n "${IOS_CERTIFICATE_P12_BASE64:-}" ] \
+            && [ -n "${IOS_CERTIFICATE_PASSWORD:-}" ] \
+            && [ -n "${IOS_PROVISIONING_PROFILE_BASE64:-}" ] \
+            && [ -n "${IOS_SHARE_EXTENSION_PROVISIONING_PROFILE_BASE64:-}" ] \
+            && [ -n "${IOS_TEAM_ID:-}" ]; then
+            signing_enabled=true
+          fi
+          echo "enabled=$signing_enabled" >> "$GITHUB_OUTPUT"
+          if [ "$signing_enabled" = false ]; then
+            {
+              echo "### Signing"
+              echo ""
+              echo "No complete Apple signing secrets are configured, so this run produces an **unsigned** IPA."
+              echo "An unsigned IPA is useful for verifying the build, but iOS will not install it without re-signing."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Import signing certificate and provisioning profiles
+        id: profiles
+        if: steps.signing.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          work_dir="$RUNNER_TEMP/signing"
+          mkdir -p "$work_dir" "$HOME/Library/MobileDevice/Provisioning Profiles"
+          chmod 700 "$work_dir"
+
+          echo "$IOS_CERTIFICATE_P12_BASE64" | base64 --decode > "$work_dir/certificate.p12"
+          cert_password="$(openssl rand -hex 24)"
+          keychain_path="$work_dir/build.keychain-db"
+          security create-keychain -p "$cert_password" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$cert_password" "$keychain_path"
+          security import "$work_dir/certificate.p12" \
+            -P "$IOS_CERTIFICATE_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$keychain_path"
+          security list-keychain -d user -s "$keychain_path"
+          security set-key-partition-list \
+            -S apple-tool:,apple: -s -k "$cert_password" "$keychain_path" >/dev/null
+
+          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$work_dir/runner.mobileprovision"
+          echo "$IOS_SHARE_EXTENSION_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$work_dir/share.mobileprovision"
+          runner_uuid="$(security cms -D -i "$work_dir/runner.mobileprovision" | plutil -extract UUID raw -)"
+          share_uuid="$(security cms -D -i "$work_dir/share.mobileprovision" | plutil -extract UUID raw -)"
+          cp "$work_dir/runner.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$runner_uuid.mobileprovision"
+          cp "$work_dir/share.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$share_uuid.mobileprovision"
+          echo "runner_uuid=$runner_uuid" >> "$GITHUB_OUTPUT"
+          echo "share_uuid=$share_uuid" >> "$GITHUB_OUTPUT"
+
+          cat > ios/Flutter/Signing.xcconfig <<EOF
+          APPLE_DEVELOPMENT_TEAM=$IOS_TEAM_ID
+          CODE_SIGN_STYLE=Manual
+          RUNNER_PROFILE_SPECIFIER=$runner_uuid
+          SHARE_PROFILE_SPECIFIER=$share_uuid
+          EOF
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>${IOS_EXPORT_METHOD:-development}</string>
+            <key>teamID</key>
+            <string>$IOS_TEAM_ID</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>com.adilhanney.saber</key>
+              <string>$runner_uuid</string>
+              <key>com.adilhanney.saber.ShareExtension</key>
+              <string>$share_uuid</string>
+            </dict>
+            <key>compileBitcode</key>
+            <false/>
+            <key>stripSwiftSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Build signed IPA
+        if: steps.signing.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter build ipa --release --no-pub \
+            --dart-define=FLAVOR="App Store" \
+            --dart-define=APP_STORE="App Store" \
+            --dart-define=UPDATE_CHECK="false" \
+            --export-options-plist="$RUNNER_TEMP/ExportOptions.plist" \
+            2>&1 | tee build-ios.log
+          mkdir -p build/ios/signed-ipa
+          ipa_path="$(find build/ios/ipa -name '*.ipa' -type f | sed -n '1p')"
+          if [ -z "$ipa_path" ]; then
+            echo "flutter build ipa succeeded but no IPA was found in build/ios/ipa"
+            exit 1
+          fi
+          cp "$ipa_path" "build/ios/signed-ipa/Saber-v${{ steps.version.outputs.version }}-signed.ipa"
+          ls -lh build/ios/signed-ipa
+
+      - name: Build unsigned IPA
+        if: steps.signing.outputs.enabled != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter build ios --release --no-codesign --no-pub \
+            --dart-define=FLAVOR="App Store" \
+            --dart-define=APP_STORE="App Store" \
+            --dart-define=UPDATE_CHECK="false" \
+            2>&1 | tee build-ios.log
+
+          app_path="build/ios/iphoneos/Runner.app"
+          if [ ! -d "$app_path" ]; then
+            echo "Build succeeded but $app_path was not found"
+            exit 1
+          fi
+          if [ ! -d "$app_path/PlugIns/ShareExtension.appex" ]; then
+            echo "ShareExtension.appex is missing from Runner.app/PlugIns"
+            find "$app_path" -type d | sed -n '1,60p'
+            exit 1
+          fi
+          if [ ! -f "$app_path/PlugIns/ShareExtension.appex/Info.plist" ]; then
+            echo "ShareExtension.appex/Info.plist is missing"
+            exit 1
+          fi
+
+          mkdir -p build/ios/unsigned-ipa/Payload
+          cp -R "$app_path" build/ios/unsigned-ipa/Payload/Runner.app
+          (
+            cd build/ios/unsigned-ipa
+            zip -qry "Saber-v${{ steps.version.outputs.version }}-unsigned.ipa" Payload
+            rm -rf Payload
+          )
+          ls -lh build/ios/unsigned-ipa
+          unzip -l "build/ios/unsigned-ipa/Saber-v${{ steps.version.outputs.version }}-unsigned.ipa" | sed -n '1,40p'
+
+      - name: Upload unsigned IPA
+        if: steps.signing.outputs.enabled != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Saber-v${{ steps.version.outputs.version }}-unsigned-ipa
+          path: build/ios/unsigned-ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload signed IPA
+        if: steps.signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Saber-v${{ steps.version.outputs.version }}-signed-ipa
+          path: build/ios/signed-ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build logs and test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-build-logs
+          path: |
+            xcode-version.log
+            flutter-version.log
+            pub-get.log
+            test-output.log
+            test-results.json
+            analyze.log
+            build-ios.log
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Report build errors
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "## iOS build failed"
+            echo ""
+            echo "Download the **ios-build-logs** artifact for the complete logs and test report."
+            echo ""
+            echo "### Error lines"
+            echo '```text'
+            grep -n -E 'error:|fatal error:|fatal:|Code Signing Error|The following build commands failed|Error:|Exception|Could not|No such module|FAILED' \
+              build-ios.log test-output.log analyze.log pub-get.log 2>/dev/null | tail -n 80 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
