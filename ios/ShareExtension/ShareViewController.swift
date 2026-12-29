@@ -1,3 +1,4 @@
+import UIKit
 import flutter_sharing_intent
 
 /// Receives shared PDFs and images through `NSItemProvider`, copies them into
