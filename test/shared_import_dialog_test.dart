@@ -45,7 +45,16 @@ void main() {
     );
 
     await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+
+    // Folder listing uses real async file I/O, so let it finish in real time
+    // while the dialog's loading indicator is visible.
+    for (var i = 0; i < 40 && find.text('Root').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
 
     expect(find.byKey(const ValueKey('shared-folder-row-/')), findsOneWidget);
     expect(

@@ -13,9 +13,7 @@ final class ShareExtensionViewController: FSIShareViewController {
       didWarnAboutMissingAppGroup = true
       let alert = UIAlertController(
         title: "Can't share to Saber",
-        message: "The App Group container isn't available in this build. "
-          + "Make sure both Saber and the ShareExtension are signed with "
-          + "the App Groups capability for group.com.adilhanney.saber.",
+        message: "The App Group container isn't available in this build. Make sure both Saber and the ShareExtension are signed with the App Groups capability for group.com.adilhanney.saber.",
         preferredStyle: .alert
       )
       alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in
