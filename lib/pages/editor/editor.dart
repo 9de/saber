@@ -178,9 +178,7 @@ class EditorState extends State<Editor> {
   ValueNotifier<QuillStruct?> quillFocus = ValueNotifier(null);
 
   /// The last non-Eraser [currentTool] value.
-  late Tool _lastNonEraserTool = _currentTool is Eraser
-      ? Pen.currentPen
-      : _currentTool;
+  late Tool _lastNonEraserTool;
 
   /// If the stylus button is pressed, or was pressed, during the current draw gesture.
   ///
@@ -193,6 +191,7 @@ class EditorState extends State<Editor> {
 
   @override
   void initState() {
+    _lastNonEraserTool = currentTool is Eraser ? Pen.currentPen : currentTool;
     DynamicMaterialApp.addFullscreenListener(_setState);
     PencilInteraction.init();
     _pencilDoubleTapSubscription = PencilInteraction.onDoubleTap.listen(
