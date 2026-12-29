@@ -38,6 +38,7 @@ import 'package:saber/data/extensions/change_notifier_extensions.dart';
 import 'package:saber/data/extensions/matrix4_extensions.dart';
 import 'package:saber/data/file_manager/file_manager.dart';
 import 'package:saber/data/nextcloud/saber_syncer.dart';
+import 'package:saber/data/pencil_interaction.dart';
 import 'package:saber/data/prefs.dart';
 import 'package:saber/data/tools/_tool.dart';
 import 'package:saber/data/tools/eraser.dart';
@@ -55,17 +56,23 @@ import 'package:super_clipboard/super_clipboard.dart';
 class const _PhotoInfo(final Uint8List bytes, final String extension);
 
 class Editor extends StatefulWidget {
-  new({super.key, String? path, this.customTitle, this.pdfPath})
-    : initialPath = path != null
-          ? Future.value(path)
-          : FileManager.newFilePath('/'),
-      needsNaming = path == null;
+  new({
+    super.key,
+    String? path,
+    this.customTitle,
+    this.pdfPath,
+    this.imagePath,
+  }) : initialPath = path != null
+           ? Future.value(path)
+           : FileManager.newFilePath('/'),
+       needsNaming = path == null;
 
   final Future<String> initialPath;
   final bool needsNaming;
 
   final String? customTitle;
   final String? pdfPath;
+  final String? imagePath;
 
   /// The file extension used by the app.
   /// Files with this extension are
@@ -180,14 +187,38 @@ class EditorState extends State<Editor> {
   /// If we add customized button bindings, we may have to separate this again.
   var stylusButtonWasPressed = false;
 
+  StreamSubscription<void>? _pencilDoubleTapSubscription;
+
   @override
   void initState() {
     DynamicMaterialApp.addFullscreenListener(_setState);
+    PencilInteraction.init();
+    _pencilDoubleTapSubscription = PencilInteraction.onDoubleTap.listen(
+      (_) => _onPencilDoubleTap(),
+    );
 
     _initAsync();
     _assignKeybindings();
 
     super.initState();
+  }
+
+  /// Toggles between the eraser and the last non-eraser drawing tool.
+  void _onPencilDoubleTap() {
+    if (!mounted || coreInfo.readOnly) return;
+
+    final Tool tool;
+    if (currentTool is Eraser) {
+      tool = _lastNonEraserTool;
+    } else if (currentTool is Pen) {
+      tool = Eraser();
+    } else {
+      return;
+    }
+
+    setState(() {
+      currentTool = tool;
+    });
   }
 
   void _initAsync() async {
@@ -205,6 +236,10 @@ class EditorState extends State<Editor> {
 
     if (widget.pdfPath != null) {
       await importPdfFromFilePath(widget.pdfPath!);
+    }
+
+    if (widget.imagePath != null) {
+      await importImageFromFilePath(widget.imagePath!);
     }
   }
 
@@ -1263,6 +1298,23 @@ class EditorState extends State<Editor> {
     return importPdfFromFilePath(file.path!);
   }
 
+  /// Imports an image from [path] into the current page.
+  Future<bool> importImageFromFilePath(String path) async {
+    if (coreInfo.readOnly) return false;
+
+    final extension = p.extension(path);
+    if (extension.isEmpty) return false;
+
+    final bytes = await File(path).readAsBytes();
+    if (bytes.isEmpty) return false;
+
+    final imagesPicked = await _pickPhotos([_PhotoInfo(bytes, extension)]);
+    if (imagesPicked == 0) return false;
+
+    if (mounted) setState(() {});
+    return true;
+  }
+
   Future<bool> importPdfFromFilePath(String path) async {
     final pdfDocument = await coreInfo.assetCache.pdfDocumentCache.load(path);
     if (pdfDocument.pages.isEmpty) {
@@ -2093,6 +2145,7 @@ class EditorState extends State<Editor> {
   @override
   void dispose() {
     unawaited(_cleanUpAsync());
+    unawaited(_pencilDoubleTapSubscription?.cancel());
 
     DynamicMaterialApp.removeFullscreenListener(_setState);
 

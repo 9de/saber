@@ -19,6 +19,7 @@ import 'package:saber/data/file_manager/file_manager.dart';
 import 'package:saber/data/flavor_config.dart';
 import 'package:saber/data/nextcloud/nc_http_overrides.dart';
 import 'package:saber/data/nextcloud/saber_syncer.dart';
+import 'package:saber/data/pencil_interaction.dart';
 import 'package:saber/data/prefs.dart';
 import 'package:saber/data/routes.dart';
 import 'package:saber/data/sentry/sentry_init.dart';
@@ -82,6 +83,7 @@ Future<void> appRunner(List<String> args) async {
 
   StrokeOptionsExtension.setDefaults();
   Stows.markAsOnMainIsolate();
+  PencilInteraction.init();
 
   await Future.wait([
     stows.customDataDir.waitUntilRead().then((_) => FileManager.init()),
@@ -251,6 +253,7 @@ class const App({super.key}) extends StatefulWidget {
         builder: (context, state) => Editor(
           path: state.uri.queryParameters['path'],
           pdfPath: state.uri.queryParameters['pdfPath'],
+          imagePath: state.uri.queryParameters['imagePath'],
         ),
       ),
       GoRoute(
@@ -265,21 +268,40 @@ class const App({super.key}) extends StatefulWidget {
     ],
   );
 
-  static void openFile(SharedFile file) async {
+  /// Image formats that can be imported as a new note's contents.
+  static const imageExtensions = {
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.gif',
+    '.webp',
+    '.heic',
+    '.heif',
+    '.tif',
+    '.tiff',
+    '.bmp',
+    '.avif',
+    '.svg',
+  };
+
+  static Future<void> openFile(SharedFile file) async {
     final filePath = file.value;
-    if (file.type != SharedMediaType.FILE || filePath == null) return;
+    if (!file.isFile || filePath == null) return;
     log.info('Opening file: (${file.type}) $filePath');
 
     var extension = p.extension(filePath);
     if (extension.isEmpty) {
       extension = '.sbn2';
     }
+    final lowerExtension = extension.toLowerCase();
 
-    if (extension == '.sbn' || extension == '.sbn2' || extension == '.sba') {
+    if (lowerExtension == '.sbn' ||
+        lowerExtension == '.sbn2' ||
+        lowerExtension == '.sba') {
       final path = await FileManager.importFile(
         filePath,
         null,
-        extension: extension,
+        extension: lowerExtension,
       );
       if (path == null) return;
 
@@ -287,12 +309,18 @@ class const App({super.key}) extends StatefulWidget {
       await Future.delayed(const Duration(milliseconds: 100));
 
       _router.push(RoutePaths.editFilePath(path));
-    } else if (extension == '.pdf' && Editor.canRasterPdf) {
+    } else if (lowerExtension == '.pdf' && Editor.canRasterPdf) {
       final fileNameWithoutExtension = p.basenameWithoutExtension(filePath);
       final sbnFilePath = await FileManager.suffixFilePathToMakeItUnique(
         '/$fileNameWithoutExtension',
       );
       _router.push(RoutePaths.editImportPdf(sbnFilePath, filePath));
+    } else if (imageExtensions.contains(lowerExtension)) {
+      final fileNameWithoutExtension = p.basenameWithoutExtension(filePath);
+      final sbnFilePath = await FileManager.suffixFilePathToMakeItUnique(
+        '/$fileNameWithoutExtension',
+      );
+      _router.push(RoutePaths.editImportImage(sbnFilePath, filePath));
     } else {
       log.warning('openFile: Unsupported file type: $extension');
     }
@@ -315,9 +343,17 @@ class _AppState extends State<App> {
     if (Platform.isAndroid || Platform.isIOS) {
       final stream = FlutterSharingIntent.instance.sharedFiles;
       _sharingIntentSubscription = stream.listen(
-        (files) {
+        (files) async {
           for (final file in files) {
-            App.openFile(file);
+            try {
+              await App.openFile(file);
+            } catch (e, st) {
+              App.log.warning(
+                'setupSharingIntent: Failed to open file: $e',
+                e,
+                st,
+              );
+            }
           }
         },
         onError: (Object e, StackTrace st) {
