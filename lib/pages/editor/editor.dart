@@ -178,7 +178,9 @@ class EditorState extends State<Editor> {
   ValueNotifier<QuillStruct?> quillFocus = ValueNotifier(null);
 
   /// The last non-Eraser [currentTool] value.
-  late Tool _lastNonEraserTool = Pen.currentPen;
+  late Tool _lastNonEraserTool = _currentTool is Eraser
+      ? Pen.currentPen
+      : _currentTool;
 
   /// If the stylus button is pressed, or was pressed, during the current draw gesture.
   ///
