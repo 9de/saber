@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build-ios:
     name: Test, build and package iOS app
-    runs-on: xcode-27
+    runs-on: macos-26-intel
     timeout-minutes: 90
     env:
       IOS_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
@@ -42,11 +42,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -d /Applications/Xcode_27.2.app ]; then
-            sudo xcode-select -s /Applications/Xcode_27.2.app
-          elif [ -d /Applications/Xcode.app ]; then
-            sudo xcode-select -s /Applications/Xcode.app
-          fi
+          xcode_app="$(ls -d /Applications/Xcode*.app | sort | tail -n 1)"
+          sudo xcode-select -s "$xcode_app"
+          echo "Using $xcode_app"
           xcodebuild -version | tee xcode-version.log
 
       - name: Setup Flutter

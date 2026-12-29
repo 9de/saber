@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import flutter_sharing_intent
 import workmanager_apple
 
 @main
@@ -26,5 +27,23 @@ import workmanager_apple
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     AppDelegate.registerPlugins(with: engineBridge.pluginRegistry)
+
+    if let registrar = engineBridge.pluginRegistry.registrar(
+      forPlugin: "PencilInteractionPlugin"
+    ) {
+      PencilInteractionPlugin.register(with: registrar)
+    }
+  }
+
+  override func application(
+    _ app: UIApplication,
+    open url: URL,
+    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+  ) -> Bool {
+    let sharingIntent = SwiftFlutterSharingIntentPlugin.instance
+    if sharingIntent.hasSameSchemePrefix(url: url) {
+      return sharingIntent.application(app, open: url, options: options)
+    }
+    return super.application(app, open: url, options: options)
   }
 }
