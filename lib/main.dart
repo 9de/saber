@@ -385,9 +385,7 @@ class _AppState extends State<App> {
     final documentFiles = <SharedFile>[];
     for (final file in files) {
       final extension = p.extension(file.value ?? '').toLowerCase();
-      if (extension == '.sbn' ||
-          extension == '.sbn2' ||
-          extension == '.sba') {
+      if (extension == '.sbn' || extension == '.sbn2' || extension == '.sba') {
         noteFiles.add(file);
       } else {
         documentFiles.add(file);

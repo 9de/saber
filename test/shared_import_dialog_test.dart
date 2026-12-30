@@ -32,9 +32,8 @@ void main() {
               onPressed: () async {
                 selectedFolder = await showDialog<String>(
                   context: context,
-                  builder: (context) => const SharedImportDialog(
-                    fileNames: ['notes.pdf'],
-                  ),
+                  builder: (context) =>
+                      const SharedImportDialog(fileNames: ['notes.pdf']),
                 );
               },
               child: const Text('open'),
@@ -66,7 +65,9 @@ void main() {
       findsNothing,
     );
 
-    await tester.tap(find.byKey(const ValueKey('shared-folder-toggle-/Maths/')));
+    await tester.tap(
+      find.byKey(const ValueKey('shared-folder-toggle-/Maths/')),
+    );
     await tester.pump();
     expect(
       find.byKey(const ValueKey('shared-folder-row-/Maths/Week 1/')),

@@ -7,11 +7,7 @@ import 'package:saber/i18n/strings.g.dart';
 
 /// A folder in the destination picker tree.
 class ImportFolder {
-  const new({
-    required this.name,
-    required this.path,
-    required this.children,
-  });
+  const new({required this.name, required this.path, required this.children});
 
   final String name;
 
@@ -146,7 +142,11 @@ class _SharedImportDialogState extends State<SharedImportDialog> {
                   ),
                 ),
                 if (isSelected)
-                  Icon(Icons.check_circle, size: 18, color: colorScheme.primary),
+                  Icon(
+                    Icons.check_circle,
+                    size: 18,
+                    color: colorScheme.primary,
+                  ),
                 const SizedBox(width: 6),
               ],
             ),
@@ -194,9 +194,8 @@ class _SharedImportDialogState extends State<SharedImportDialog> {
                   : DecoratedBox(
                       decoration: BoxDecoration(
                         border: Border.all(
-                          color: ColorScheme.of(
-                            context,
-                          ).outlineVariant.withValues(alpha: 0.6),
+                          color: ColorScheme.of(context).outlineVariant
+                              .withValues(alpha: 0.6),
                         ),
                         borderRadius: const .all(.circular(8)),
                       ),

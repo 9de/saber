@@ -25,9 +25,7 @@ void main() {
     testWidgets('switches pen to eraser and back, preserving settings', (
       tester,
     ) async {
-      await tester.pumpWidget(
-        MaterialApp(home: Editor(path: '/pencil-test')),
-      );
+      await tester.pumpWidget(MaterialApp(home: Editor(path: '/pencil-test')));
       final state = tester.state<EditorState>(find.byType(Editor));
       addTearDown(state.cancelAutosaveAndMarkSaved);
       await tester._waitForEditorLoad(state);

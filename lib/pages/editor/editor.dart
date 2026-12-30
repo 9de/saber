@@ -56,16 +56,11 @@ import 'package:super_clipboard/super_clipboard.dart';
 class const _PhotoInfo(final Uint8List bytes, final String extension);
 
 class Editor extends StatefulWidget {
-  new({
-    super.key,
-    String? path,
-    this.customTitle,
-    this.pdfPath,
-    this.imagePath,
-  }) : initialPath = path != null
-           ? Future.value(path)
-           : FileManager.newFilePath('/'),
-       needsNaming = path == null;
+  new({super.key, String? path, this.customTitle, this.pdfPath, this.imagePath})
+    : initialPath = path != null
+          ? Future.value(path)
+          : FileManager.newFilePath('/'),
+      needsNaming = path == null;
 
   final Future<String> initialPath;
   final bool needsNaming;
