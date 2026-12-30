@@ -41,7 +41,7 @@ import workmanager_apple
     options: [UIApplication.OpenURLOptionsKey: Any] = [:]
   ) -> Bool {
     let sharingIntent = SwiftFlutterSharingIntentPlugin.instance
-    if sharingIntent.hasSameSchemePrefix(url: url) {
+    if url.isFileURL || sharingIntent.hasSameSchemePrefix(url: url) {
       return sharingIntent.application(app, open: url, options: options)
     }
     return super.application(app, open: url, options: options)

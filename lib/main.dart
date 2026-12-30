@@ -242,6 +242,13 @@ class const App({super.key}) extends StatefulWidget {
   static final _router = GoRouter(
     navigatorKey: _navigatorKey,
     initialLocation: initialLocation,
+    onException: (context, state, router) {
+      // File URLs can arrive from "Open in" / Files / LiveContainer. The native
+      // sharing plugin handles them separately, so don't let GoRouter show an
+      // error screen for a non-route location.
+      App.log.warning('GoRouter: Unhandled location: ${state.uri}');
+      router.go(initialLocation);
+    },
     routes: <GoRoute>[
       GoRoute(path: '/', redirect: (context, state) => initialLocation),
       GoRoute(
